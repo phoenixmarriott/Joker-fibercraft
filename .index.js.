@@ -1,0 +1,111 @@
+const {
+  Client,
+  GatewayIntentBits,
+  REST,
+  Routes,
+  SlashCommandBuilder
+} = require('discord.js');
+
+const fs = require('fs');
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds]
+});
+
+const commands = [
+  new SlashCommandBuilder()
+    .setName('ping')
+    .setDescription('Check bot status'),
+
+  new SlashCommandBuilder()
+    .setName('balance')
+    .setDescription('Check your store credits'),
+
+  new SlashCommandBuilder()
+    .setName('daily')
+    .setDescription('Claim daily credits'),
+
+  new SlashCommandBuilder()
+    .setName('addcredits')
+    .setDescription('Add credits to a player')
+    .addUserOption(option =>
+      option.setName('player')
+        .setDescription('Player to credit')
+        .setRequired(true))
+    .addIntegerOption(option =>
+      option.setName('amount')
+        .setDescription('Amount of credits')
+        .setRequired(true))
+];
+
+const balances = fs.existsSync('balances.json')
+  ? JSON.parse(fs.readFileSync('balances.json'))
+  : {};
+
+function save() {
+  fs.writeFileSync('balances.json', JSON.stringify(balances));
+}
+
+client.once('ready', () => {
+  console.log('Joker Fibercraft is online!');
+});
+
+client.on('interactionCreate', async interaction => {
+  if (!interaction.isChatInputCommand()) return;
+
+  const id = interaction.user.id;
+
+  if (interaction.commandName === 'ping') {
+    return interaction.reply('🃏 Joker Fibercraft is online!');
+  }
+
+  if (interaction.commandName === 'balance') {
+    return interaction.reply(
+      `💰 Your balance: ${balances[id] || 0} credits`
+    );
+  }
+
+  if (interaction.commandName === 'daily') {
+    balances[id] = (balances[id] || 0) + 100;
+    save();
+    return interaction.reply('🎁 You received 100 credits!');
+  }
+
+  if (interaction.commandName === 'addcredits') {
+    if (!interaction.memberPermissions.has('Administrator')) {
+      return interaction.reply({
+        content: '❌ Administrator only!',
+        ephemeral: true
+      });
+    }
+
+    const player = interaction.options.getUser('player');
+    const amount = interaction.options.getInteger('amount');
+
+    if (amount <= 0) {
+      return interaction.reply('Invalid amount.');
+    }
+
+    balances[player.id] = (balances[player.id] || 0) + amount;
+    save();
+
+    return interaction.reply(
+      `✅ Added ${amount} credits to ${player.username}.`
+    );
+  }
+});
+
+const rest = new REST({ version: '10' })
+  .setToken(process.env.DISCORD_TOKEN);
+
+(async () => {
+  await rest.put(
+    Routes.applicationGuildCommands(
+      process.env.CLIENT_ID,
+      process.env.GUILD_ID
+    ),
+    { body: commands.map(command => command.toJSON()) }
+  );
+
+  await client.login(process.env.DISCORD_TOKEN);
+})();
